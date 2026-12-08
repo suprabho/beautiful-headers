@@ -107,6 +107,177 @@ export const drawTextToCanvas = (ctx, canvasWidth, canvasHeight, textData, scale
   ctx.putImageData(backdrop, 0, 0)
 }
 
+const parseHexRgb = (hex) => {
+  const cleaned = (hex || '').replace('#', '').trim()
+  if (cleaned.length !== 6) return { r: 255, g: 255, b: 255 }
+  const rgb = {
+    r: parseInt(cleaned.slice(0, 2), 16),
+    g: parseInt(cleaned.slice(2, 4), 16),
+    b: parseInt(cleaned.slice(4, 6), 16),
+  }
+  return Object.values(rgb).some(Number.isNaN) ? { r: 255, g: 255, b: 255 } : rgb
+}
+
+/**
+ * Split a rendered text section into its visual lines, in client px.
+ * Each character's box is read with a Range, so wrapping, letter-spacing and
+ * the browser's own line placement are taken as they are on screen.
+ */
+const measureSectionLines = (el) => {
+  const lines = []
+  const range = document.createRange()
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let current = null
+
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const str = node.data
+    for (let i = 0; i < str.length;) {
+      const ch = String.fromCodePoint(str.codePointAt(i))
+      range.setStart(node, i)
+      range.setEnd(node, i + ch.length)
+      i += ch.length
+
+      if (/\s/.test(ch)) {
+        // Collapsed whitespace: belongs to the line it follows
+        if (current && !current.text.endsWith(' ')) current.text += ' '
+        continue
+      }
+
+      const rect = range.getClientRects()[0]
+      if (!rect) continue
+
+      const mid = (rect.top + rect.bottom) / 2
+      if (!current || mid > current.bottom) {
+        current = { text: ch, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }
+        lines.push(current)
+      } else {
+        current.text += ch
+        current.right = Math.max(current.right, rect.right)
+        current.top = Math.min(current.top, rect.top)
+        current.bottom = Math.max(current.bottom, rect.bottom)
+      }
+    }
+  }
+
+  range.detach?.()
+  lines.forEach((line) => { line.text = line.text.trimEnd() })
+  return lines
+}
+
+/**
+ * Draw the live text layer onto the canvas at the positions the browser
+ * rendered it, with the same text-shadow stack, opacity and
+ * mix-blend-mode:difference as TextLayer.jsx.
+ */
+const drawLiveTextToCanvas = async (ctx, container, textLayer, textData, scale) => {
+  if (document.fonts?.ready) await document.fonts.ready
+
+  // Measure at the rest position of the floating animation
+  const pauseStyle = document.createElement('style')
+  pauseStyle.textContent = '.text-layer .text-section { animation: none !important; transform: none !important; }'
+  document.head.appendChild(pauseStyle)
+
+  let sections
+  let containerRect
+  try {
+    void textLayer.offsetHeight
+    containerRect = container.getBoundingClientRect()
+    sections = Array.from(textLayer.querySelectorAll('.text-section')).map((el) => ({
+      style: getComputedStyle(el),
+      lines: measureSectionLines(el),
+    }))
+  } finally {
+    document.head.removeChild(pauseStyle)
+  }
+
+  // Client px → canvas px (accounts for any CSS transform on the container)
+  const cssScale = container.offsetWidth ? containerRect.width / container.offsetWidth : 1
+  const k = scale / (cssScale || 1)
+  const toX = (x) => (x - containerRect.left) * k
+  const toY = (y) => (y - containerRect.top) * k
+
+  const { color = '#ffffff', opacity = 1 } = textData
+  const rgb = parseHexRgb(color)
+  // Same stack as TextLayer.jsx, painted bottom-most first
+  const shadows = [
+    { x: 0, y: 4, blur: 20, color: 'rgba(0, 0, 0, 0.5)' },
+    { x: 0, y: 0, blur: 80, color: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.2)` },
+    { x: 0, y: 0, blur: 40, color: `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.3)` },
+  ]
+  const pad = Math.ceil(100 * scale)
+  const canvasW = ctx.canvas.width
+  const canvasH = ctx.canvas.height
+
+  sections.forEach(({ style, lines }) => {
+    if (!lines.length) return
+
+    // Region this section (with its shadows) can touch
+    const x0 = Math.max(0, Math.floor(Math.min(...lines.map((l) => toX(l.left))) - pad))
+    const y0 = Math.max(0, Math.floor(Math.min(...lines.map((l) => toY(l.top))) - pad))
+    const x1 = Math.min(canvasW, Math.ceil(Math.max(...lines.map((l) => toX(l.right))) + pad))
+    const y1 = Math.min(canvasH, Math.ceil(Math.max(...lines.map((l) => toY(l.bottom))) + pad))
+    const w = x1 - x0
+    const h = y1 - y0
+    if (w <= 0 || h <= 0) return
+
+    const layer = document.createElement('canvas')
+    layer.width = w
+    layer.height = h
+    const lctx = layer.getContext('2d')
+
+    const fontSize = parseFloat(style.fontSize) * scale
+    lctx.font = `${style.fontStyle} ${style.fontWeight} ${fontSize}px ${style.fontFamily}`
+    const spacing = parseFloat(style.letterSpacing)
+    if ('letterSpacing' in lctx) {
+      lctx.letterSpacing = `${Number.isFinite(spacing) ? spacing * scale : 0}px`
+    }
+    lctx.textAlign = 'left'
+    lctx.textBaseline = 'alphabetic'
+    lctx.fillStyle = color
+
+    // A glyph's box spans ascent + descent; the baseline sits at the ascent
+    const metrics = lctx.measureText('Hg')
+    const ascent = metrics.fontBoundingBoxAscent
+    const descent = metrics.fontBoundingBoxDescent
+    const ascentRatio = ascent > 0 && descent >= 0 ? ascent / (ascent + descent) : 0.8
+
+    const placed = lines.map((line) => ({
+      text: line.text,
+      x: toX(line.left) - x0,
+      y: toY(line.top) - y0 + (toY(line.bottom) - toY(line.top)) * ascentRatio,
+    }))
+
+    // Shadows only: draw the glyphs off-canvas and offset the shadow back in
+    const off = w + h + 10000
+    shadows.forEach((s) => {
+      lctx.shadowColor = s.color
+      lctx.shadowBlur = s.blur * scale
+      lctx.shadowOffsetX = off + s.x * scale
+      lctx.shadowOffsetY = s.y * scale
+      placed.forEach((p) => lctx.fillText(p.text, p.x - off, p.y))
+    })
+    lctx.shadowColor = 'transparent'
+    lctx.shadowBlur = 0
+    lctx.shadowOffsetX = 0
+    lctx.shadowOffsetY = 0
+    placed.forEach((p) => lctx.fillText(p.text, p.x, p.y))
+
+    // mix-blend-mode:difference with element opacity, blended per pixel
+    // (canvas 'difference' compositing isn't consistent across browsers)
+    const backdrop = ctx.getImageData(x0, y0, w, h)
+    const bd = backdrop.data
+    const tp = lctx.getImageData(0, 0, w, h).data
+    for (let i = 0; i < bd.length; i += 4) {
+      if (tp[i + 3] === 0) continue
+      const a = (tp[i + 3] / 255) * opacity
+      bd[i]     = Math.round(a * Math.abs(bd[i]     - tp[i])     + (1 - a) * bd[i])
+      bd[i + 1] = Math.round(a * Math.abs(bd[i + 1] - tp[i + 1]) + (1 - a) * bd[i + 1])
+      bd[i + 2] = Math.round(a * Math.abs(bd[i + 2] - tp[i + 2]) + (1 - a) * bd[i + 2])
+    }
+    ctx.putImageData(backdrop, x0, y0)
+  })
+}
+
 /**
  * Draw texture patterns directly to a canvas context.
  */
@@ -315,132 +486,18 @@ export const captureLayersToCanvas = async (container, effectsConfig, { scale = 
       }
     }
 
-    // Capture text layer via html2canvas to preserve CSS mix-blend-mode:difference.
-    // We set absolute positions and dimensions on each text section so html2canvas
-    // sees simple absolutely-positioned elements instead of flexbox layout (which
-    // html2canvas doesn't handle reliably).
+    // Draw the text exactly where the browser laid it out. Each line's position
+    // is read from the live DOM, so section gap, font metrics, wrapping and
+    // responsive sizing all match the screen without re-deriving them here.
     if (!hideText && textData?.sections?.length) {
       const textLayer = container.querySelector('.text-layer')
       if (textLayer) {
-        // Pause text-float animation and reset transform
-        const pauseStyle = document.createElement('style')
-        pauseStyle.textContent = '.text-layer .text-section { animation: none !important; transform: translateY(0px) !important; }'
-        document.head.appendChild(pauseStyle)
-
-        const containerW = textLayer.offsetWidth
-        const containerH = textLayer.offsetHeight
-
-        const textSectionEls = textLayer.querySelectorAll('.text-section')
-        const savedStyles = []
-
-        // Apply the same responsive scaling as TextLayer.jsx
-        const containerWidth = containerW
-        let responsiveScale = 1
-        if (containerWidth <= 480) responsiveScale = 0.35
-        else if (containerWidth <= 768) responsiveScale = 0.65
-        else if (containerWidth <= 1024) responsiveScale = 0.85
-
-        const getResponsiveFontSize = (baseSize) =>
-          responsiveScale < 1 ? Math.max(14, Math.round(baseSize * responsiveScale)) : baseSize
-
-        // Step 1: Override to responsive font sizes while still in flexbox layout
-        // so we can measure the actual rendered heights.
-        textSectionEls.forEach((el, i) => {
-          savedStyles.push({
-            position: el.style.position,
-            top: el.style.top,
-            left: el.style.left,
-            width: el.style.width,
-            height: el.style.height,
-            fontSize: el.style.fontSize,
-            marginBottom: el.style.marginBottom,
-          })
-          if (textData.sections[i]) {
-            el.style.fontSize = `${getResponsiveFontSize(textData.sections[i].size)}px`
-          }
-        })
-
-        // Force reflow so font sizes take effect
-        void textLayer.offsetHeight
-
-        // Step 2: Measure actual rendered heights from the DOM
-        const rowHeights = Array.from(textSectionEls).map((el) => el.offsetHeight)
-
-        // Match the live TextLayer.jsx responsive gap exactly
-        const effectiveGap = Math.round(textData.gap * responsiveScale)
-
-        const totalTextHeight =
-          rowHeights.reduce((sum, h) => sum + h, 0) +
-          (rowHeights.length - 1) * effectiveGap
-
-        // Vertically center the text block
-        let currentY = (containerH - totalTextHeight) / 2
-
-        // Step 3: Switch to absolute positioning with measured heights
-        const savedLayerStyles = {
-          display: textLayer.style.display,
-          flexDirection: textLayer.style.flexDirection,
-          alignItems: textLayer.style.alignItems,
-          justifyContent: textLayer.style.justifyContent,
-          gap: textLayer.style.gap,
-          position: textLayer.style.position,
-        }
-
-        textLayer.style.display = 'block'
-        textLayer.style.position = 'relative'
-        textLayer.style.gap = '0px'
-
-        textSectionEls.forEach((el, i) => {
-          const sectionHeight = rowHeights[i] || 0
-
-          el.style.position = 'absolute'
-          el.style.top = `${currentY}px`
-          el.style.left = '0px'
-          el.style.width = `${containerW}px`
-          el.style.height = `${sectionHeight}px`
-          el.style.marginBottom = '0px'
-
-          currentY += sectionHeight + effectiveGap
-        })
-
-        // Force reflow so style overrides take effect before capture
-        void textLayer.offsetHeight
-
         try {
-          const textCanvas = await html2canvas(textLayer, {
-            useCORS: true,
-            allowTaint: true,
-            scale,
-            backgroundColor: null,
-            logging: false,
-          })
-
-          ctx.drawImage(textCanvas, 0, 0, outputCanvas.width, outputCanvas.height)
+          await drawLiveTextToCanvas(ctx, container, textLayer, textData, scale)
         } catch (err) {
-          // Fallback to programmatic drawing if html2canvas fails
-          console.warn('html2canvas text capture failed, falling back to canvas drawing:', err)
+          console.warn('Live text capture failed, falling back to canvas drawing:', err)
           drawTextToCanvas(ctx, outputCanvas.width, outputCanvas.height, textData, scale)
         }
-
-        // Restore original styles
-        textSectionEls.forEach((el, i) => {
-          if (savedStyles[i]) {
-            el.style.position = savedStyles[i].position
-            el.style.top = savedStyles[i].top
-            el.style.left = savedStyles[i].left
-            el.style.width = savedStyles[i].width
-            el.style.height = savedStyles[i].height
-            el.style.fontSize = savedStyles[i].fontSize
-            el.style.marginBottom = savedStyles[i].marginBottom
-          }
-        })
-        textLayer.style.display = savedLayerStyles.display
-        textLayer.style.flexDirection = savedLayerStyles.flexDirection
-        textLayer.style.alignItems = savedLayerStyles.alignItems
-        textLayer.style.justifyContent = savedLayerStyles.justifyContent
-        textLayer.style.gap = savedLayerStyles.gap
-        textLayer.style.position = savedLayerStyles.position
-        document.head.removeChild(pauseStyle)
       } else {
         // Text layer not in DOM — fall back to programmatic drawing
         drawTextToCanvas(ctx, outputCanvas.width, outputCanvas.height, textData, scale)
