@@ -19,7 +19,7 @@ import useStore from './store/useStore'
 import { useThemedConfig } from './hooks/useThemedConfig'
 import { useBackgroundImage, toLayerImage } from './hooks/useBackgroundImage'
 import { getScenes, getScene } from './lib/scenesApi'
-import { fetchTextPairs } from './lib/gemini'
+import { fetchTextPairs } from './lib/ai'
 import { isFigmaHost, figmaHostScene, useFigmaHost } from './lib/figmaHost'
 import './App.css'
 

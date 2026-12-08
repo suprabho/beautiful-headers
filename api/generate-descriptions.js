@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import Anthropic from '@anthropic-ai/sdk';
 
 export const config = {
     api: {
@@ -33,15 +33,14 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Missing thumbnailImage' });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
+    const apiKey = process.env.ANTHROPIC_API_KEY;
 
     if (!apiKey) {
         return res.status(500).json({ error: 'Server configuration error: API Key missing' });
     }
 
     try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({ model: 'gemini-3.7-flash' });
+        const client = new Anthropic({ apiKey });
 
         // Construct the prompt
         const prompt = `You are describing a beautiful gradient/visual header design for a website in a SEO-friendly way to help it get discovered by search engines.
@@ -809,8 +808,8 @@ Before publishing, verify your meta description:
 
 Focus on the aesthetic qualities, color harmony, and visual impact. Be creative and evocative.`;
 
-        // Build content parts - text prompt + optional image
-        const contentParts = [{ text: prompt }];
+        // Build content blocks - optional image + text prompt
+        const contentBlocks = [];
 
         if (thumbnailImage) {
             // thumbnailImage should be base64 string (with or without data URL prefix)
@@ -826,16 +825,34 @@ Focus on the aesthetic qualities, color harmony, and visual impact. Be creative 
                 }
             }
 
-            contentParts.push({
-                inlineData: {
-                    mimeType,
+            contentBlocks.push({
+                type: 'image',
+                source: {
+                    type: 'base64',
+                    media_type: mimeType,
                     data: base64Data
                 }
             });
         }
 
-        const result = await model.generateContent(contentParts);
-        const responseText = result.response.text();
+        contentBlocks.push({ type: 'text', text: prompt });
+
+        const response = await client.beta.messages.create({
+            model: 'claude-sonnet-5-5',
+            max_tokens: 16000,
+            betas: ['server-side-fallback-2026-07-01'],
+            fallbacks: 'default',
+            messages: [{ role: 'user', content: contentBlocks }],
+        });
+
+        if (response.stop_reason === 'refusal') {
+            return res.status(500).json({ error: 'AI declined to process this request' });
+        }
+
+        const responseText = response.content
+            .filter((block) => block.type === 'text')
+            .map((block) => block.text)
+            .join('');
 
         // Parse JSON - find the first complete JSON object
         const jsonMatch = responseText.match(/\{[\s\S]*?\}/);
@@ -872,7 +889,7 @@ Focus on the aesthetic qualities, color harmony, and visual impact. Be creative 
             }
         }
 
-        console.warn('Could not parse JSON from Gemini response:', responseText);
+        console.warn('Could not parse JSON from Claude response:', responseText);
         return res.status(500).json({ error: 'Failed to parse AI response' });
 
     } catch (error) {

@@ -54,10 +54,10 @@ export async function fetchTextPairs() {
 }
 
 /**
- * Check if Gemini is available
+ * Check if the AI backend is available
  * Since logic is moved to server, we assume it is available or let the server error out.
  */
-export function isGeminiAvailable() {
+export function isAiAvailable() {
   return true
 }
 

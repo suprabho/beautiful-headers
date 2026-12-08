@@ -10,9 +10,9 @@
     "build:embed": "vite build --config vite.embed.config.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
-    "@google/generative-ai": "^0.24.1",
     "@phosphor-icons/react": "^2.1.7",
     "@radix-ui/react-collapsible": "^1.1.12",
     "@radix-ui/react-dialog": "^1.1.15",
