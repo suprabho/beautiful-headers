@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { prepareForCapture } from '@/lib/colorConversion'
 import { captureLayersToCanvas, resizeThumbnailForAI } from '@/lib/canvasCapture'
 import { createScene, updateScene, checkCmsHealth } from '@/lib/scenesApi'
-import { generateSceneDescriptions } from '@/lib/gemini'
+import { generateSceneDescriptions } from '@/lib/ai'
 import useStore from '../store/useStore'
 
 export function useSceneSave(layersContainerRef) {

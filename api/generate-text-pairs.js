@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import Anthropic from '@anthropic-ai/sdk';
 
 export default async function handler(req, res) {
     // Enable CORS
@@ -19,15 +19,14 @@ export default async function handler(req, res) {
         return res.status(405).json({ error: 'Method not allowed' });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY;
+    const apiKey = process.env.ANTHROPIC_API_KEY;
 
     if (!apiKey) {
         return res.status(500).json({ error: 'Server configuration error: API Key missing' });
     }
 
     try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({ model: 'gemini-3.7-flash' });
+        const client = new Anthropic({ apiKey });
 
         const prompt = `Generate 10 creative pairs of text for a visual header/hero section design tool. Each pair should have:
 - A "title": a bold, short headline (1 word, trendy, evocative or artistic)
@@ -41,8 +40,20 @@ Respond ONLY with a JSON array, no other text:
   ...
 ]`;
 
-        const result = await model.generateContent(prompt);
-        const responseText = result.response.text();
+        const response = await client.messages.create({
+            model: 'claude-haiku-5-5',
+            max_tokens: 16000,
+            messages: [{ role: 'user', content: prompt }],
+        });
+
+        if (response.stop_reason === 'refusal') {
+            return res.status(500).json({ error: 'AI declined to process this request' });
+        }
+
+        const responseText = response.content
+            .filter((block) => block.type === 'text')
+            .map((block) => block.text)
+            .join('');
 
         // Extract JSON array from response
         const arrayMatch = responseText.match(/\[[\s\S]*\]/);
@@ -53,7 +64,7 @@ Respond ONLY with a JSON array, no other text:
             }
         }
 
-        console.warn('Could not parse JSON array from Gemini response:', responseText);
+        console.warn('Could not parse JSON array from Claude response:', responseText);
         return res.status(500).json({ error: 'Failed to parse AI response' });
 
     } catch (error) {
