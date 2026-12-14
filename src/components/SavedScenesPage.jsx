@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Trash, CircleNotch, Warning, ImageBroken, Sparkle } from '@phosphor-icons/react'
 import { SlidersHorizontal } from 'lucide-react'
-import { getScenes, getProjects, deleteScene, checkCmsHealth, titleToSlug, verifyDeletePassword } from '@/lib/scenesApi'
+import { getScenes, getProjects, deleteScene, updateScene, checkCmsHealth, titleToSlug, verifyDeletePassword } from '@/lib/scenesApi'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,9 +12,10 @@ import { sceneMatchesColorFamily } from '@/lib/sceneFilters'
 import SceneFilterBar from '@/components/SceneFilterBar'
 import '../App.css'
 
-function SceneCard({ scene, onNavigate, onDelete }) {
+function SceneCard({ scene, onNavigate, onDelete, onStatusChange }) {
   const [isHovered, setIsHovered] = useState(false)
   const [imageError, setImageError] = useState(false)
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
 
   const isPendingReview = scene.scene_data?.pendingReview === true
 
@@ -69,11 +70,37 @@ function SceneCard({ scene, onNavigate, onDelete }) {
       <div className="p-3">
         <div className="flex items-center gap-2">
           <h3 className="font-medium text-base truncate">{scene.title}</h3>
-          {isPendingReview && (
-            <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-500 border border-amber-500/25">
-              Pending Review
-            </span>
-          )}
+        </div>
+        {/* Status toggle: Published <-> Pending review */}
+        <div
+          role="group"
+          aria-label="Scene status"
+          className="mt-2 inline-flex rounded-md border border-border p-0.5 text-[11px] font-semibold"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {[
+            { key: false, label: 'Published', active: 'bg-emerald-500/15 text-emerald-500' },
+            { key: true, label: 'Pending review', active: 'bg-amber-500/15 text-amber-500' },
+          ].map(({ key, label, active }) => (
+            <button
+              key={label}
+              type="button"
+              disabled={isUpdatingStatus}
+              aria-pressed={isPendingReview === key}
+              onClick={async (e) => {
+                e.stopPropagation()
+                if (isPendingReview === key) return
+                setIsUpdatingStatus(true)
+                try { await onStatusChange(scene, key) } finally { setIsUpdatingStatus(false) }
+              }}
+              className={cn(
+                'px-2 py-0.5 rounded transition-colors disabled:opacity-50',
+                isPendingReview === key ? active : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              {label}
+            </button>
+          ))}
         </div>
         {scene.short_description && (
           <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
@@ -270,6 +297,19 @@ function SavedScenesPage() {
     }
   }
 
+  const handleStatusChange = async (scene, pending) => {
+    const sceneData = { ...scene.scene_data }
+    if (pending) sceneData.pendingReview = true
+    else delete sceneData.pendingReview
+    try {
+      await updateScene(scene.id, { sceneData })
+      setScenes((prev) => prev.map((s) => (s.id === scene.id ? { ...s, scene_data: sceneData } : s)))
+    } catch (err) {
+      console.error('Failed to update scene status:', err)
+      setError('Failed to update scene status. Please try again.')
+    }
+  }
+
   const displayedCount = filteredScenes.length
   const displayedTotal = colorFamily ? filteredScenes.length : totalDocs
 
@@ -371,6 +411,7 @@ function SavedScenesPage() {
                   scene={scene}
                   onNavigate={handleNavigateToScene}
                   onDelete={(s) => setDeleteDialog({ open: true, scene: s })}
+                  onStatusChange={handleStatusChange}
                 />
               ))}
             </div>
