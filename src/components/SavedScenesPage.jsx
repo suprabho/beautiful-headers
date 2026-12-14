@@ -139,6 +139,7 @@ function SavedScenesPage() {
     }, { replace: true })
   }, [setSearchParams])
 
+  const [status, setStatus] = useState('published')
   const [backgroundType, setBackgroundType] = useState(null)
   const [colorFamily, setColorFamily] = useState(null)
   const [projects, setProjects] = useState([])
@@ -182,7 +183,7 @@ function SavedScenesPage() {
   useEffect(() => {
     if (!cmsAvailable) return
     fetchScenes()
-  }, [backgroundType, projectId])
+  }, [backgroundType, projectId, status])
 
   const fetchScenes = async () => {
     try {
@@ -193,6 +194,7 @@ function SavedScenesPage() {
         limit: PAGE_SIZE,
         backgroundType,
         projectId,
+        status,
       })
       setScenes(response.docs || [])
       setTotalDocs(response.totalDocs || 0)
@@ -214,6 +216,7 @@ function SavedScenesPage() {
         limit: PAGE_SIZE,
         backgroundType,
         projectId,
+        status,
       })
       setScenes((prev) => [...prev, ...(response.docs || [])])
       setTotalDocs(response.totalDocs || 0)
@@ -223,7 +226,7 @@ function SavedScenesPage() {
     } finally {
       setIsLoadingMore(false)
     }
-  }, [isLoadingMore, hasMore, scenes.length, backgroundType, projectId])
+  }, [isLoadingMore, hasMore, scenes.length, backgroundType, projectId, status])
 
   // Infinite scroll via IntersectionObserver
   useEffect(() => {
@@ -302,7 +305,26 @@ function SavedScenesPage() {
               {displayedCount} of {displayedTotal} {displayedTotal === 1 ? 'scene' : 'scenes'}
             </span>
           </div>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            <div role="group" aria-label="Scene status" className="inline-flex rounded-md border border-border p-0.5 text-xs font-semibold">
+              {[
+                { key: 'published', label: 'Published', active: 'bg-emerald-500/15 text-emerald-500' },
+                { key: 'pending', label: 'Pending review', active: 'bg-amber-500/15 text-amber-500' },
+              ].map(({ key, label, active }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={status === key}
+                  onClick={() => setStatus(key)}
+                  className={cn(
+                    'px-2.5 py-1 rounded transition-colors',
+                    status === key ? active : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <Button
               variant={hasActiveFilters ? "default" : "ghost"}
               size="icon"
