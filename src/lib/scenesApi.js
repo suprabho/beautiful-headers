@@ -155,7 +155,7 @@ async function deleteThumbnail(sceneId) {
 export async function getScenes({ offset = 0, limit = 20, backgroundType = null, projectId = null } = {}) {
   let query = supabase
     .from('scenes')
-    .select('id, title, slug, short_description, long_description, thumbnail, scene_data, created_at', { count: 'exact' })
+    .select('id, title, slug, short_description, long_description, thumbnail, scene_data, source, created_at', { count: 'exact' })
     .order('created_at', { ascending: false })
 
   if (backgroundType) {
@@ -380,6 +380,7 @@ export async function createScene(title, sceneData, thumbnail = null, descriptio
       thumbnail: null,
       short_description: descriptions?.shortDescription || null,
       long_description: descriptions?.longDescription || null,
+      source: 'web',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })

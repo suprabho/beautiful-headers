@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Trash, CircleNotch, Warning, ImageBroken, Sparkle } from '@phosphor-icons/react'
+import { ArrowLeft, Trash, CircleNotch, Warning, ImageBroken, Sparkle, FigmaLogo } from '@phosphor-icons/react'
 import { SlidersHorizontal } from 'lucide-react'
 import { getScenes, getProjects, deleteScene, checkCmsHealth, titleToSlug, verifyDeletePassword } from '@/lib/scenesApi'
 import { cn } from '@/lib/utils'
@@ -17,6 +17,8 @@ function SceneCard({ scene, onNavigate, onDelete }) {
   const [imageError, setImageError] = useState(false)
 
   const isPendingReview = scene.scene_data?.pendingReview === true
+  // `source` column, with the older in-scene_data tag as a fallback.
+  const isFromFigma = (scene.source || scene.scene_data?.createdWith) === 'figma-plugin'
 
   // Supabase returns full URLs, no need to prepend base
   const thumbnailUrl = scene.thumbnail?.small || null
@@ -72,6 +74,15 @@ function SceneCard({ scene, onNavigate, onDelete }) {
           {isPendingReview && (
             <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-500 border border-amber-500/25">
               Pending Review
+            </span>
+          )}
+          {isFromFigma && (
+            <span
+              className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-violet-500/15 text-violet-400 border border-violet-500/25"
+              title="Made in the Figma plugin"
+            >
+              <FigmaLogo size={11} weight="bold" />
+              Figma
             </span>
           )}
         </div>

@@ -111,6 +111,7 @@ async function main() {
       short_description: scene.short_description || null,
       long_description: scene.long_description || null,
       thumbnail: scene.thumbnail || null,
+      source: 'build-script',
       created_at: scene.created_at || now,
       updated_at: now,
     };

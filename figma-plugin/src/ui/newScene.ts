@@ -58,6 +58,7 @@ export async function createScene(title: string, sceneData: SceneData): Promise<
       },
       thumbnail,
       short_description: shortDescription,
+      source: 'figma-plugin',
       created_at: now,
       updated_at: now,
     }),
