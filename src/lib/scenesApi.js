@@ -151,8 +151,9 @@ async function deleteThumbnail(sceneId) {
  * @param {number} options.limit - Number of rows to fetch (default 20)
  * @param {string|null} options.backgroundType - Filter by background type (e.g. 'aurora', 'fluid')
  * @param {string|null} options.projectId - Filter by project ID (scenes linked to this project)
+ * @param {'published'|'pending'|null} options.status - Filter by review status
  */
-export async function getScenes({ offset = 0, limit = 20, backgroundType = null, projectId = null } = {}) {
+export async function getScenes({ offset = 0, limit = 20, backgroundType = null, projectId = null, status = null } = {}) {
   let query = supabase
     .from('scenes')
     .select('id, title, slug, short_description, long_description, thumbnail, scene_data, created_at', { count: 'exact' })
@@ -164,6 +165,12 @@ export async function getScenes({ offset = 0, limit = 20, backgroundType = null,
 
   if (projectId) {
     query = query.contains('scene_data', { selectedProjectIds: [projectId] })
+  }
+
+  if (status === 'pending') {
+    query = query.eq('scene_data->>pendingReview', 'true')
+  } else if (status === 'published') {
+    query = query.or('scene_data->>pendingReview.is.null,scene_data->>pendingReview.neq.true')
   }
 
   query = query.range(offset, offset + limit - 1)

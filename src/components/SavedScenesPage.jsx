@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Trash, CircleNotch, Warning, ImageBroken, Sparkle } from '@phosphor-icons/react'
 import { SlidersHorizontal } from 'lucide-react'
-import { getScenes, getProjects, deleteScene, updateScene, checkCmsHealth, titleToSlug, verifyDeletePassword } from '@/lib/scenesApi'
+import { getScenes, getProjects, deleteScene, checkCmsHealth, titleToSlug, verifyDeletePassword } from '@/lib/scenesApi'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,10 +12,9 @@ import { sceneMatchesColorFamily } from '@/lib/sceneFilters'
 import SceneFilterBar from '@/components/SceneFilterBar'
 import '../App.css'
 
-function SceneCard({ scene, onNavigate, onDelete, onStatusChange }) {
+function SceneCard({ scene, onNavigate, onDelete }) {
   const [isHovered, setIsHovered] = useState(false)
   const [imageError, setImageError] = useState(false)
-  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false)
 
   const isPendingReview = scene.scene_data?.pendingReview === true
 
@@ -70,37 +69,11 @@ function SceneCard({ scene, onNavigate, onDelete, onStatusChange }) {
       <div className="p-3">
         <div className="flex items-center gap-2">
           <h3 className="font-medium text-base truncate">{scene.title}</h3>
-        </div>
-        {/* Status toggle: Published <-> Pending review */}
-        <div
-          role="group"
-          aria-label="Scene status"
-          className="mt-2 inline-flex rounded-md border border-border p-0.5 text-[11px] font-semibold"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {[
-            { key: false, label: 'Published', active: 'bg-emerald-500/15 text-emerald-500' },
-            { key: true, label: 'Pending review', active: 'bg-amber-500/15 text-amber-500' },
-          ].map(({ key, label, active }) => (
-            <button
-              key={label}
-              type="button"
-              disabled={isUpdatingStatus}
-              aria-pressed={isPendingReview === key}
-              onClick={async (e) => {
-                e.stopPropagation()
-                if (isPendingReview === key) return
-                setIsUpdatingStatus(true)
-                try { await onStatusChange(scene, key) } finally { setIsUpdatingStatus(false) }
-              }}
-              className={cn(
-                'px-2 py-0.5 rounded transition-colors disabled:opacity-50',
-                isPendingReview === key ? active : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {label}
-            </button>
-          ))}
+          {isPendingReview && (
+            <span className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-500 border border-amber-500/25">
+              Pending Review
+            </span>
+          )}
         </div>
         {scene.short_description && (
           <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
@@ -155,6 +128,7 @@ function SavedScenesPage() {
     }, { replace: true })
   }, [setSearchParams])
 
+  const [status, setStatus] = useState('published')
   const [backgroundType, setBackgroundType] = useState(null)
   const [colorFamily, setColorFamily] = useState(null)
   const [projects, setProjects] = useState([])
@@ -198,7 +172,7 @@ function SavedScenesPage() {
   useEffect(() => {
     if (!cmsAvailable) return
     fetchScenes()
-  }, [backgroundType, projectId])
+  }, [backgroundType, projectId, status])
 
   const fetchScenes = async () => {
     try {
@@ -209,6 +183,7 @@ function SavedScenesPage() {
         limit: PAGE_SIZE,
         backgroundType,
         projectId,
+        status,
       })
       setScenes(response.docs || [])
       setTotalDocs(response.totalDocs || 0)
@@ -230,6 +205,7 @@ function SavedScenesPage() {
         limit: PAGE_SIZE,
         backgroundType,
         projectId,
+        status,
       })
       setScenes((prev) => [...prev, ...(response.docs || [])])
       setTotalDocs(response.totalDocs || 0)
@@ -239,7 +215,7 @@ function SavedScenesPage() {
     } finally {
       setIsLoadingMore(false)
     }
-  }, [isLoadingMore, hasMore, scenes.length, backgroundType, projectId])
+  }, [isLoadingMore, hasMore, scenes.length, backgroundType, projectId, status])
 
   // Infinite scroll via IntersectionObserver
   useEffect(() => {
@@ -297,19 +273,6 @@ function SavedScenesPage() {
     }
   }
 
-  const handleStatusChange = async (scene, pending) => {
-    const sceneData = { ...scene.scene_data }
-    if (pending) sceneData.pendingReview = true
-    else delete sceneData.pendingReview
-    try {
-      await updateScene(scene.id, { sceneData })
-      setScenes((prev) => prev.map((s) => (s.id === scene.id ? { ...s, scene_data: sceneData } : s)))
-    } catch (err) {
-      console.error('Failed to update scene status:', err)
-      setError('Failed to update scene status. Please try again.')
-    }
-  }
-
   const displayedCount = filteredScenes.length
   const displayedTotal = colorFamily ? filteredScenes.length : totalDocs
 
@@ -331,7 +294,26 @@ function SavedScenesPage() {
               {displayedCount} of {displayedTotal} {displayedTotal === 1 ? 'scene' : 'scenes'}
             </span>
           </div>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            <div role="group" aria-label="Scene status" className="inline-flex rounded-md border border-border p-0.5 text-xs font-semibold">
+              {[
+                { key: 'published', label: 'Published', active: 'bg-emerald-500/15 text-emerald-500' },
+                { key: 'pending', label: 'Pending review', active: 'bg-amber-500/15 text-amber-500' },
+              ].map(({ key, label, active }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={status === key}
+                  onClick={() => setStatus(key)}
+                  className={cn(
+                    'px-2.5 py-1 rounded transition-colors',
+                    status === key ? active : 'text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <Button
               variant={hasActiveFilters ? "default" : "ghost"}
               size="icon"
@@ -411,7 +393,6 @@ function SavedScenesPage() {
                   scene={scene}
                   onNavigate={handleNavigateToScene}
                   onDelete={(s) => setDeleteDialog({ open: true, scene: s })}
-                  onStatusChange={handleStatusChange}
                 />
               ))}
             </div>
