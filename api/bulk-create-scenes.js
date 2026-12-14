@@ -105,6 +105,7 @@ export default async function handler(req, res) {
         short_description: scene.short_description || null,
         long_description: scene.long_description || null,
         thumbnail: scene.thumbnail || null,
+        source: 'bulk-api',
         created_at: scene.created_at || now,
         updated_at: now,
       }
