@@ -33,6 +33,34 @@
     {
       "source": "/embed/:slug",
       "destination": "/embed.html"
+    },
+    {
+      "source": "/x",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ig",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/li",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/dr",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/be",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/fig",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/wa",
+      "destination": "/index.html"
     }
   ],
   "headers": [
