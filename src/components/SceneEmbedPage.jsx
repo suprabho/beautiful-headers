@@ -43,6 +43,11 @@ const DandelionLayer = lazy(LAYER_LOADERS.dandelion)
 const ParticleRingLayer = lazy(LAYER_LOADERS.particleRing)
 const GuillocheLayer = lazy(LAYER_LOADERS.guilloche)
 const StudioGradientLayer = lazy(LAYER_LOADERS.sky)
+// ?engine=next draws the backgrounds the new engine supports with src/engine
+// instead of their React layer (and without downloading three.js).
+const loadEngineLayer = () => import('./EngineLayer')
+const EngineLayer = lazy(loadEngineLayer)
+const ENGINE_TYPES = ['liquid']
 const TessellationLayer = lazy(() => import('./TessellationLayer'))
 
 // Reserved slug for unsaved scenes posted in by the parent frame.
@@ -80,6 +85,9 @@ function SceneEmbedPage() {
   // Force input off in capture mode — no mouse/mic, so the frame is deterministic.
   const inputMode = captureMode ? 'off' : (searchParams.get('input') || 'mouse') // 'off' | 'mouse' | 'mic'
   const colorMode = useColorMode(searchParams)
+  // Off again if the engine turns out not to run on this device.
+  const [engineEnabled, setEngineEnabled] = useState(() => searchParams.get('engine') === 'next')
+  const disableEngine = useCallback(() => setEngineEnabled(false), [])
 
   const [scene, setScene] = useState(() => earlyScene(slug))
   const [isLoading, setIsLoading] = useState(() => !earlyScene(slug))
@@ -339,7 +347,8 @@ function SceneEmbedPage() {
     if (!scene) return
     let cancelled = false
     setLayerReady(false)
-    const load = LAYER_LOADERS[scene.scene_data?.backgroundType || 'liquid']
+    const type = scene.scene_data?.backgroundType || 'liquid'
+    const load = engineEnabled && ENGINE_TYPES.includes(type) ? loadEngineLayer : LAYER_LOADERS[type]
     if (!load) {
       setLayerReady(true)
       return
@@ -349,7 +358,7 @@ function SceneEmbedPage() {
       () => { if (!cancelled) setLayerReady(true) },
     )
     return () => { cancelled = true }
-  }, [scene])
+  }, [scene, engineEnabled])
 
   // Request only the Google Font families this scene's text actually uses.
   useEffect(() => {
@@ -448,6 +457,7 @@ function SceneEmbedPage() {
 
   const sceneData = resolveThemedConfigs(scene.scene_data || {}, colorMode)
   const backgroundType = sceneData.backgroundType || 'liquid'
+  const drawWithEngine = engineEnabled && ENGINE_TYPES.includes(backgroundType)
   const gradientConfig = sceneData.gradientConfig || {}
   const tessellationConfig = sceneData.tessellationConfig || {}
   const effectsConfig = sceneData.effectsConfig || {}
@@ -496,14 +506,18 @@ function SceneEmbedPage() {
             position: 'absolute',
             inset: 0,
             zIndex: 1,
-            filter: getGradientFilter(effectsConfig, backgroundType),
+            // The engine blurs its own picture
+            filter: drawWithEngine ? 'none' : getGradientFilter(effectsConfig, backgroundType),
           }}
         >
           <Suspense fallback={null}>
             {backgroundType === 'simple' && (
               <SimpleGradientLayer config={gradientConfig} gradientColors={gradientConfig.colors} effectsConfig={effectsConfig} frameloop={frameloop} />
             )}
-            {backgroundType === 'liquid' && (
+            {drawWithEngine && (
+              <EngineLayer config={gradientConfig} effectsConfig={effectsConfig} mousePos={mousePos} isPaused={isPaused} mouseIntensity={effectiveMouseIntensity} onError={disableEngine} />
+            )}
+            {backgroundType === 'liquid' && !drawWithEngine && (
               <GradientLayer config={gradientConfig} effectsConfig={effectsConfig} mousePos={mousePos} isPaused={isPaused} mouseIntensity={effectiveMouseIntensity} frameloop={frameloop} />
             )}
             {backgroundType === 'aurora' && (
